@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import java.net.InetAddress;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
@@ -269,7 +270,7 @@ class SingleHostHttpClientBuilderTest {
         char[] password = "badssl.com".toCharArray();
         keyStore.load(getClass().getResourceAsStream("/badssl.com-client.p12"), password);
 
-        final HttpClient client = SingleHostHttpClientBuilder.builder(hostname, ip, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5L)))
+        final HttpClient client = SingleHostHttpClientBuilder.builder(hostname, ip, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10L)))
                 .withTlsNameMatching(trustStore, keyStore, password)
                 .withSni()
                 .buildWithHostHeader();
@@ -281,9 +282,7 @@ class SingleHostHttpClientBuilderTest {
 
 
         // When
-        final String response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                .thenApply(HttpResponse::body)
-                .join();
+        final String response = sendWithRetry(client, request);
 
         // Then
         assertNotNull(response);
@@ -303,7 +302,7 @@ class SingleHostHttpClientBuilderTest {
         char[] password = "badssl.com".toCharArray();
         keyStore.load(getClass().getResourceAsStream("/badssl.com-client.p12"), password);
 
-        final HttpClient client = SingleHostHttpClientBuilder.builder(hostname, ip, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2L)))
+        final HttpClient client = SingleHostHttpClientBuilder.builder(hostname, ip, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10L)))
                 .withTlsNameMatching(trustStore, keyStore, password)
                 .withSni()
                 .buildWithHostHeader();
@@ -315,9 +314,7 @@ class SingleHostHttpClientBuilderTest {
 
 
         // When
-        final String response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                .thenApply(HttpResponse::body)
-                .join();
+        final String response = sendWithRetry(client, request);
 
         // Then
         assertNotNull(response);
@@ -462,9 +459,30 @@ class SingleHostHttpClientBuilderTest {
                 Matchers.oneOf(
                         "javax.net.ssl.SSLHandshakeException: PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target",
                         "javax.net.ssl.SSLHandshakeException: (certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target",
+                        "javax.net.ssl.SSLHandshakeException: Remote host terminated the handshake",
                         "java.net.http.HttpConnectTimeoutException: HTTP connect timed out"
                 )
         );
+    }
+
+    // The public badssl.com servers are occasionally slow or reset connections from CI runners
+    private static String sendWithRetry(HttpClient client, HttpRequest request) {
+        final int maxAttempts = 3;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                        .thenApply(HttpResponse::body)
+                        .join();
+            } catch (CompletionException e) {
+                final Throwable cause = e.getCause();
+                final boolean transientFailure = cause instanceof HttpConnectTimeoutException
+                        || cause instanceof SSLHandshakeException
+                        || cause instanceof SocketException;
+                if (!transientFailure || attempt == maxAttempts) {
+                    throw e;
+                }
+            }
+        }
     }
 
 
