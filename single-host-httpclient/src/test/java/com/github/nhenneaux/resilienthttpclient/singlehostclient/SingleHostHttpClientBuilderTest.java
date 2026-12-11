@@ -298,9 +298,10 @@ class SingleHostHttpClientBuilderTest {
         KeyStore trustStore = KeyStore.getInstance("PKCS12");
         trustStore.load(getClass().getResourceAsStream("/truststore.p12"), "p12-pass".toCharArray());
 
+        // No client certificate is presented, the server answers with a 403 instead of resetting the handshake
         KeyStore keyStore = KeyStore.getInstance("PKCS12");
         char[] password = "badssl.com".toCharArray();
-        keyStore.load(getClass().getResourceAsStream("/badssl.com-client.p12"), password);
+        keyStore.load(null, password);
 
         final HttpClient client = SingleHostHttpClientBuilder.builder(hostname, ip, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10L)))
                 .withTlsNameMatching(trustStore, keyStore, password)
