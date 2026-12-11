@@ -1,6 +1,7 @@
 package com.github.nhenneaux.resilienthttpclient.singlehostclient;
 
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -479,6 +480,10 @@ class SingleHostHttpClientBuilderTest {
                 final boolean transientFailure = cause instanceof HttpConnectTimeoutException
                         || cause instanceof SSLHandshakeException
                         || cause instanceof SocketException;
+                if (cause instanceof HttpConnectTimeoutException && attempt == maxAttempts) {
+                    // The external test host is unreachable from this runner, not a client defect
+                    Assumptions.abort("Unable to connect to " + request.uri().getHost() + " after " + maxAttempts + " attempts");
+                }
                 if (!transientFailure || attempt == maxAttempts) {
                     throw e;
                 }
